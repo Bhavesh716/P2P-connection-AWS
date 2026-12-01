@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Monitor</title>
+<script src="config.js"></script>
+<style>
+  :root{
+    --bg:#0e1626; --panel:#152038; --line:#243252; --text:#e6ecf7; --muted:#8a97b3;
+    --accent:#4cc9f0; --run:#3ddc97; --idle:#f4b942; --stop:#7d8ba8; --fault:#ff5d6c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;border-bottom:1px solid var(--line)}
+  h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.2px}
+  h1 span{color:var(--muted);font-weight:400;margin-left:8px;font-size:13px}
+  .right{display:flex;gap:16px;align-items:center;color:var(--muted);font-size:12px}
+  button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  main{padding:20px 24px;display:grid;gap:18px;max-width:1280px;margin:0 auto}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .panel h2{margin:0 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;border-top:3px solid var(--stop)}
+  .card.RUNNING{border-top-color:var(--run)} .card.IDLE{border-top-color:var(--idle)}
+  .card.STOPPED{border-top-color:var(--stop)} .card.FAULT{border-top-color:var(--fault)}
+  .card .top{display:flex;justify-content:space-between;align-items:center}
+  .card .id{font-weight:600;font-size:16px}
+  .pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;background:#1f2c49}
+  .RUNNING .pill{color:var(--run)} .IDLE .pill{color:var(--idle)} .STOPPED .pill{color:var(--stop)} .FAULT .pill{color:var(--fault)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+  .stat b{display:block;font-size:20px;font-weight:600}
+  .stat span{color:var(--muted);font-size:11px}
+  .fault-chip{margin-top:12px;font-size:12px;color:var(--fault);min-height:18px}
+  .seen{color:var(--muted);font-size:11px;margin-top:6px}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  .two{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+  @media(max-width:900px){.two{grid-template-columns:1fr}}
+  svg text{fill:var(--muted);font-size:10px}
+  .legend{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle}
+  ul{list-style:none;margin:0;padding:0;font-size:12px}
+  li{padding:7px 0;border-bottom:1px solid var(--line);color:var(--muted);word-break:break-all}
+  li b{color:var(--text);font-weight:500}
+  a{color:var(--accent)}
+  .empty{color:var(--muted);font-size:12px}
+  #login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9}
+  #login form{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px;width:320px;display:grid;gap:12px}
+  #login h1{font-size:18px;margin-bottom:4px}
+  input{background:#0e1626;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:10px;font:inherit}
+  input:focus{outline:none;border-color:var(--accent)}
+  #loginErr{color:var(--fault);font-size:12px;min-height:16px}
+  #login button{background:var(--accent);color:#06121f;border-color:var(--accent);font-weight:600;padding:10px}
+</style>
+</head>
+<body>
+<div id="login">
+  <form id="loginForm">
+    <h1>Fleet Monitor</h1>
+    <div style="color:var(--muted);font-size:12px">Sign in with the account created by deploy.sh</div>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div id="loginErr"></div>
+    <button type="submit">Sign in</button>
+  </form>
+</div>
+
+<header>
+  <h1>Fleet Monitor<span>3D-printer fleet &middot; all sites</span></h1>
+  <div class="right"><span id="updated">connecting&hellip;</span><button id="signout">Sign out</button></div>
+</header>
+
+<main>
+  <div class="cards" id="cards"></div>
+
+  <div class="panel">
+    <h2>KPIs (since the platform started collecting)</h2>
+    <table id="kpi"></table>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h2>Nozzle temperature &middot; last 60 readings</h2>
+      <div id="chart"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel">
+      <h2>Bad data caught <span id="badCount" style="float:right;color:var(--text)"></span></h2>
+      <ul id="bad"></ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Raw archive (today, newest 10 per printer, stored in S3)</h2>
+    <div id="archive" class="empty">loading&hellip;</div>
+  </div>
+</main>
+
+<script>
+const CFG = window.FLEET_CONFIG || {};
+const COLORS = ["#4cc9f0", "#3ddc97", "#f4b942", "#c77dff"];
+let token = null, timer = null;
+try { token = sessionStorage.getItem("fleetToken"); } catch (e) {}
+
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? n.className = v : n.setAttribute(k, v);
+  kids.forEach(k => n.append(k));
+  return n;
+};
+const pct = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
+const dur = s => {
+  if (s == null) return "–";
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : m ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
+};
+
+async function signIn(email, password) {
+  const r = await fetch(`https://cognito-idp.${CFG.region}.amazonaws.com/`, {
+    method: "POST",
+    headers: {"Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth"},
+    body: JSON.stringify({AuthFlow: "USER_PASSWORD_AUTH", ClientId: CFG.clientId, AuthParameters: {USERNAME: email, PASSWORD: password}})
+  });
+  const j = await r.json();
+  if (!r.ok || !j.AuthenticationResult) throw new Error(j.message || "Sign-in failed");
+  return j.AuthenticationResult.IdToken;
+}
+
+async function api(path) {
+  const r = await fetch(CFG.apiUrl + path, {headers: {Authorization: token}});
+  if (r.status === 401) { showLogin(); throw new Error("unauthorised"); }
+  if (!r.ok) throw new Error(`${path} -> ${r.status}`);
+  return r.json();
+}
+
+function showLogin() {
+  token = null;
+  try { sessionStorage.removeItem("fleetToken"); } catch (e) {}
+  clearInterval(timer);
+  $("login").style.display = "flex";
+}
+
+function renderCards(printers) {
+  const box = $("cards"); box.replaceChildren();
+  if (!printers.length) { box.append(el("div", {class: "empty"}, "No printers reporting yet. Is the gateway running?")); return; }
+  for (const p of printers) {
+    const st = p.state || "STOPPED";
+    const stat = (v, l) => el("div", {class: "stat"}, el("b", {}, v), el("span", {}, l));
+    box.append(el("div", {class: "card " + st},
+      el("div", {class: "top"}, el("span", {class: "id"}, p.printer), el("span", {class: "pill"}, st)),
+      el("div", {class: "stats"},
+        stat(p.temp != null ? Number(p.temp).toFixed(1) + "°C" : "–", "nozzle"),
+        stat(p.speed_pct != null ? p.speed_pct + "%" : "–", "speed"),
+        stat(pct(p.kpi.oee), "OEE")),
+      el("div", {class: "fault-chip"}, p.fault ? "Fault " + p.fault : ""),
+      el("div", {class: "seen"}, p.last_ts ? "last reading " + new Date(Number(p.last_ts)).toLocaleTimeString() : "no data yet")));
+  }
+}
+
+function renderKpi(printers) {
+  const rows = [
+    ["Utilisation", k => pct(k.utilisation)], ["Availability", k => pct(k.availability)],
+    ["Performance", k => pct(k.performance)], ["Quality", k => pct(k.quality)], ["OEE", k => pct(k.oee)],
+    ["Planned downtime", k => dur(k.downtime_planned_s)], ["Unplanned downtime", k => dur(k.downtime_unplanned_s)],
+    ["Faults", k => k.faults], ["Faults / 100 print-hours", k => k.faults_per_100h ?? "–"],
+    ["MTBF", k => dur(k.mtbf_s)], ["MTTR", k => dur(k.mttr_s)]
+  ];
+  const t = $("kpi"); t.replaceChildren();
+  t.append(el("tr", {}, el("th", {}, "Metric"), ...printers.map(p => el("th", {}, p.printer))));
+  for (const [name, f] of rows) t.append(el("tr", {}, el("td", {}, name), ...printers.map(p => el("td", {}, String(f(p.kpi))))));
+}
+
+function renderChart(series) {
+  const W = 760, H = 220, L = 36, B = 22, T = 8, R = 8;
+  const all = series.flatMap(s => s.points.map(p => Number(p.temp)));
+  if (!all.length) { $("chart").textContent = "no data yet"; return; }
+  const lo = Math.floor(Math.min(...all) / 10) * 10, hi = Math.ceil(Math.max(...all) / 10) * 10 || lo + 10;
+  const ts = series.flatMap(s => s.points.map(p => Number(p.ts)));
+  const t0 = Math.min(...ts), t1 = Math.max(...ts) || t0 + 1;
+  const x = t => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
+  const y = v => T + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - T - B);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%");
+  const mk = (tag, a) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); return n; };
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4, yy = y(v);
+    svg.append(mk("line", {x1: L, x2: W - R, y1: yy, y2: yy, stroke: "#243252", "stroke-width": 1}));
+    const tx = mk("text", {x: 4, y: yy + 3}); tx.textContent = Math.round(v); svg.append(tx);
+  }
+  series.forEach((s, i) => {
+    if (!s.points.length) return;
+    const d = s.points.map((p, j) => (j ? "L" : "M") + x(Number(p.ts)).toFixed(1) + " " + y(Number(p.temp)).toFixed(1)).join(" ");
+    svg.append(mk("path", {d, fill: "none", stroke: COLORS[i % COLORS.length], "stroke-width": 1.8}));
+  });
+  const tl = mk("text", {x: L, y: H - 6}); tl.textContent = new Date(t0).toLocaleTimeString(); svg.append(tl);
+  const tr = mk("text", {x: W - R, y: H - 6, "text-anchor": "end"}); tr.textContent = new Date(t1).toLocaleTimeString(); svg.append(tr);
+  $("chart").replaceChildren(svg);
+  $("legend").replaceChildren(...series.map((s, i) => el("span", {}, el("i", {style: "background:" + COLORS[i % COLORS.length]}), s.printer)));
+}
+
+function renderBad(b) {
+  $("badCount").textContent = b.count ? b.count + " recent" : "none";
+  const ul = $("bad"); ul.replaceChildren();
+  if (!b.recent.length) { ul.append(el("li", {}, "Nothing caught yet.")); return; }
+  for (const i of b.recent.slice(0, 8)) {
+    ul.append(el("li", {}, el("b", {}, new Date(Number(i.received) * 1000).toLocaleTimeString() + " · " + i.source), el("br"), String(i.reason)));
+  }
+}
+
+function renderArchive(list) {
+  const box = $("archive"); box.replaceChildren();
+  let any = false;
+  for (const a of list) {
+    if (!a.files.length) continue;
+    any = true;
+    box.append(el("div", {style: "margin-bottom:10px"}, el("b", {}, a.printer + " "),
+      ...a.files.slice(0, 5).map(f => el("a", {href: f.url, target: "_blank", rel: "noopener", style: "margin-right:12px"}, f.key.split("/").pop()))));
+  }
+  if (!any) box.append(el("span", {class: "empty"}, "No archived files for today yet."));
+}
+
+async function refresh() {
+  try {
+    const fleet = await api("/fleet");
+    const ps = fleet.printers;
+    renderCards(ps); renderKpi(ps);
+    const [hist, bad, arch] = await Promise.all([
+      Promise.all(ps.map(p => api("/history?printer=" + encodeURIComponent(p.printer) + "&limit=60"))),
+      api("/bad"),
+      Promise.all(ps.map(p => api("/archive?printer=" + encodeURIComponent(p.printer)).then(r => ({printer: p.printer, files: r.files}))))
+    ]);
+    renderChart(hist.map((h, i) => ({printer: ps[i].printer, points: h.points}))); renderBad(bad); renderArchive(arch);
+    $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    if (e.message !== "unauthorised") $("updated").textContent = "error: " + e.message;
+  }
+}
+
+function start() {
+  $("login").style.display = "none";
+  refresh(); clearInterval(timer); timer = setInterval(refresh, 5000);
+}
+
+$("loginForm").addEventListener("submit", async ev => {
+  ev.preventDefault(); $("loginErr").textContent = "";
+  try {
+    token = await signIn($("email").value.trim(), $("password").value);
+    try { sessionStorage.setItem("fleetToken", token); } catch (e) {}
+    start();
+  } catch (e) { $("loginErr").textContent = e.message; }
+});
+$("signout").addEventListener("click", showLogin);
+
+if (token) start(); else showLogin();
+</script>
+</body>
+</html>
